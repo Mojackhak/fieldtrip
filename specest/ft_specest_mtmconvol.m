@@ -21,6 +21,8 @@ function [spectrum, ntaper, freqoi, timeoi] = ft_specest_mtmconvol(dat, time, va
 %   taper     = 'dpss', 'hanning' or many others, see WINDOW (default = 'dpss')
 %   taperopt  = additional taper options to be used in the WINDOW function, see WINDOW
 %   tapsmofrq = number, the amount of spectral smoothing through multi-tapering. Note: 4 Hz smoothing means plus-minus 4 Hz, i.e. a 8 Hz smoothing box
+%   dpsszeromean = 'yes' or 'no' (default = 'no'), center each modulated DPSS kernel
+%                  over its unpadded samples and restore its original L2 norm
 %   pad       = number, indicating time-length of data to be padded out to in seconds
 %   padtype   = string, indicating type of padding to be used (see ft_preproc_padding, default: zero)
 %   dimord    = 'tap_chan_freq_time' (default) or 'chan_time_freqtap' for memory efficiency
@@ -65,6 +67,8 @@ fbopt     = ft_getopt(varargin, 'feedback');
 verbose   = ft_getopt(varargin, 'verbose', true);
 polyorder = ft_getopt(varargin, 'polyorder', 0);
 tapopt    = ft_getopt(varargin, 'taperopt');
+
+dpsszeromean = strcmp(taper, 'dpss') && istrue(ft_getopt(varargin, 'dpsszeromean', 'no'));
 
 if isempty(fbopt)
   fbopt.i = 1;
@@ -179,8 +183,8 @@ if isscalar(timwin) && nfreqoi~=1
 end
 timwinsample = round(timwin .* fsample);
 
-% determine whether tapers need to be recomputed
-current_argin = {time, postpad, taper, timwinsample, tapsmofrq, freqoi, timeoi, tapopt}; % reasoning: if time and postpad are equal, it's the same length trial, if the rest is equal then the requested output is equal
+% Reuse the spectra of the wavelet kernels when the data geometry and kernel options match.
+current_argin = {time, postpad, taper, timwinsample, tapsmofrq, freqoi, timeoi, tapopt, dpsszeromean};
 if isequal(current_argin, previous_argin)
   % don't recompute tapers
   wltspctrm = previous_wltspctrm;
@@ -250,9 +254,13 @@ else
       try % this try loop tries to fit the wavelet into wltspctrm, when its length is smaller than ndatsample, the rest is 'filled' with zeros because of above code
         % if a wavelet is longer than ndatsample, it doesn't fit and it is kept at zeros, which is translated to NaN's in the output
         % construct the complex wavelet
-        coswav  = horzcat(prezero, tap(itap,:) .* cos(anglein)', postzero);
-        sinwav  = horzcat(prezero, tap(itap,:) .* sin(anglein)', postzero);
-        wavelet = complex(coswav, sinwav);
+        wavelet = complex(tap(itap,:) .* cos(anglein)', tap(itap,:) .* sin(anglein)');
+        if dpsszeromean
+          original_norm = norm(wavelet);
+          wavelet = wavelet - mean(wavelet);
+          wavelet = wavelet .* (original_norm / norm(wavelet));
+        end
+        wavelet = horzcat(prezero, wavelet, postzero);
         % store the fft of the complex wavelet
         wltspctrm{ifreqoi}(itap,:) = fft(wavelet,[],2);
         

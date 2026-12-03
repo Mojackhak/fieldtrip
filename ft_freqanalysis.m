@@ -112,6 +112,9 @@ function [freq] = ft_freqanalysis(cfg, data)
 %                      For cfg.output='powandcsd', you should specify the channel combinations
 %                      between which to compute the cross-spectra as cfg.channelcmb. Otherwise
 %                      you should specify only the channels in cfg.channel.
+%    cfg.dpsszeromean = 'yes' or 'no' (default = 'no'), only used for DPSS tapers.
+%                      Subtract the complex mean of each modulated kernel before padding,
+%                      and restore its original L2 norm.
 %    cfg.t_ftimwin = vector 1 x numfoi, length of time window (in seconds)
 %    cfg.toi       = vector 1 x numtoi, the times on which the analysis
 %                      windows should be centered (in seconds), or a string
@@ -310,6 +313,7 @@ switch cfg.method
     cfg.taper    = ft_getopt(cfg, 'taper', 'dpss');
     cfg.taperopt = ft_getopt(cfg, 'taperopt');
     cfg.mtmadapt = ft_getopt(cfg, 'mtmadapt', 'mean');
+    cfg.dpsszeromean = ft_getopt(cfg, 'dpsszeromean', 'no');
     if isequal(cfg.taper, 'dpss') && ~isfield(cfg, 'tapsmofrq')
       ft_error('you must specify a smoothing parameter with taper = dpss');
     end
@@ -618,7 +622,8 @@ for itrial = 1:ntrials
     
     case 'mtmconvol'
       [spectrum_mtmconvol,ntaper,foi,toi] = ft_specest_mtmconvol(dat, time, 'timeoi', cfg.toi, 'timwin', cfg.t_ftimwin, 'taper', ...
-        cfg.taper, 'taperopt', cfg.taperopt, options{:}, 'dimord', 'chan_time_freqtap', 'feedback', fbopt, 'verbose', verbose);
+        cfg.taper, 'taperopt', cfg.taperopt, 'dpsszeromean', cfg.dpsszeromean, ...
+        options{:}, 'dimord', 'chan_time_freqtap', 'feedback', fbopt, 'verbose', verbose);
       
       % the following variable is created to keep track of the number of trials per time bin and is needed for proper normalization
       % if keeprpt==1 and the triallength is variable
