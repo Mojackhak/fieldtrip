@@ -23,6 +23,8 @@ function [spectrum, ntaper, freqoi, timeoi] = ft_specest_mtmconvol(dat, time, va
 %   tapsmofrq = number, the amount of spectral smoothing through multi-tapering. Note: 4 Hz smoothing means plus-minus 4 Hz, i.e. a 8 Hz smoothing box
 %   dpsszeromean = 'yes' or 'no' (default = 'no'), center each modulated DPSS kernel
 %                  over its unpadded samples and restore its original L2 norm
+%   dpsscenter = 'native' (default) or 'earlier', use the earlier central sample
+%                for even-length DPSS kernels
 %   pad       = number, indicating time-length of data to be padded out to in seconds
 %   padtype   = string, indicating type of padding to be used (see ft_preproc_padding, default: zero)
 %   dimord    = 'tap_chan_freq_time' (default) or 'chan_time_freqtap' for memory efficiency
@@ -69,6 +71,15 @@ polyorder = ft_getopt(varargin, 'polyorder', 0);
 tapopt    = ft_getopt(varargin, 'taperopt');
 
 dpsszeromean = strcmp(taper, 'dpss') && istrue(ft_getopt(varargin, 'dpsszeromean', 'no'));
+dpsscenter = ft_getopt(varargin, 'dpsscenter', 'native');
+switch dpsscenter
+  case 'native'
+    useearliercenter = false;
+  case 'earlier'
+    useearliercenter = strcmp(taper, 'dpss');
+  otherwise
+    ft_error('dpsscenter must be ''native'' or ''earlier''');
+end
 
 if isempty(fbopt)
   fbopt.i = 1;
@@ -182,6 +193,7 @@ if isscalar(timwin) && nfreqoi~=1
   timwin = repmat(timwin,[1 nfreqoi]);
 end
 timwinsample = round(timwin .* fsample);
+timeboioffset = useearliercenter & (mod(timwinsample, 2) == 0);
 
 % Reuse the spectra of the wavelet kernels when the data geometry and kernel options match.
 current_argin = {time, postpad, taper, timwinsample, tapsmofrq, freqoi, timeoi, tapopt, dpsszeromean};
@@ -308,11 +320,12 @@ switch dimord
         fprintf([str, '\n']);
       end
 
+      % Select supported convolution samples for the requested output times.
+      readtimeboi = timeboi - timeboioffset(ifreqoi);
+      halfwin = timwin(ifreqoi) .* fsample ./ 2;
+      reqtimeboiind = find(readtimeboi >= halfwin & readtimeboi < ndatsample - halfwin);
+      reqtimeboi = readtimeboi(reqtimeboiind);
       for itap = 1:max(ntaper)
-        % compute indices that will be used to extracted the requested fft output
-        nsamplefreqoi    = timwin(ifreqoi) .* fsample;
-        reqtimeboiind    = find((timeboi >=  (nsamplefreqoi ./ 2)) & (timeboi <    ndatsample - (nsamplefreqoi ./2)));
-        reqtimeboi       = timeboi(reqtimeboiind);
         
         % compute datspectrum*wavelet, if there are reqtimeboi's that have data
         % create a matrix of NaNs if there is no taper for this current frequency-taper-number
@@ -349,11 +362,12 @@ switch dimord
       elseif verbose
         fprintf([str, '\n']);
       end
+      % Select supported convolution samples for the requested output times.
+      readtimeboi = timeboi - timeboioffset(ifreqoi);
+      halfwin = timwin(ifreqoi) .* fsample ./ 2;
+      reqtimeboiind = find(readtimeboi >= halfwin & readtimeboi < ndatsample - halfwin);
+      reqtimeboi = readtimeboi(reqtimeboiind);
       for itap = 1:ntaper(ifreqoi)
-        % compute indices that will be used to extracted the requested fft output
-        nsamplefreqoi    = timwin(ifreqoi) .* fsample;
-        reqtimeboiind    = find((timeboi >=  (nsamplefreqoi ./ 2)) & (timeboi <    (ndatsample - (nsamplefreqoi ./2))));
-        reqtimeboi       = timeboi(reqtimeboiind);
         
         % compute datspectrum*wavelet, if there are reqtimeboi's that have data
         dum = fftshift(ifft(datspectrum .* repmat(wltspctrm{ifreqoi}(itap,:),[nchan 1]), [], 2),2); % fftshift is necessary to implement zero-phase/acyclic/acausal convolution (either here, or the wavelet should be wrapped around sample=0)
